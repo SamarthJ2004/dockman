@@ -11,6 +11,7 @@ use serde::Deserialize;
 struct Service {
     name: String,
     compose_path: PathBuf,
+    depends_on: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -28,14 +29,23 @@ struct ComposeFile {
     services: Option<HashMap<String, serde_yaml::Value>>,
 }
 
+#[derive(Debug)]
+struct DependencyGraph {
+    deps: HashMap<String, Vec<String>>,
+    rev_deps: HashMap<String, Vec<String>>,
+}
+
 fn main() {
     let services = load_services().unwrap();
     // println!("{:?}", services);
 
-    let groups = group_services(services);
+    let groups = group_services(&services);
     // println!("{:?}", groups);
 
     print_service_list(groups);
+
+    let dependency_graph = build_dependency_graph(&services);
+    println!("Dependency: {:?}", dependency_graph);
 }
 
 fn load_services() -> anyhow::Result<Vec<Service>> {
@@ -44,7 +54,7 @@ fn load_services() -> anyhow::Result<Vec<Service>> {
     let mut services = Vec::new();
 
     let include_path = env::var("INCLUDE_PATH").expect("INCLUDE_PATH is not a set");
-    println!("{include_path}");
+    // println!("{include_path}");
 
     let root_docker_compose_path = Path::new(&include_path).join("docker-compose.yml");
     // println!("{:?}", root_docker_compose_path);
@@ -56,7 +66,7 @@ fn load_services() -> anyhow::Result<Vec<Service>> {
     let root_docker_compose_service_list: RootCompose =
         serde_yaml::from_str(&root_docker_compose_content)
             .context("Failed to parse root docker-compose.yml")?;
-    println!("{:?}", root_docker_compose_service_list);
+    // println!("{:?}", root_docker_compose_service_list);
 
     if let Some(includes) = root_docker_compose_service_list.include {
         for block in includes {
@@ -78,11 +88,14 @@ fn load_compose_file(path: String, services: &mut Vec<Service>) -> anyhow::Resul
     let service_compose_parsed: ComposeFile = serde_yaml::from_str(&service_compose_content)
         .with_context(|| format!("Failed to parse {:?}", service_compose_content))?;
 
+    // println!("Parsed compose: {:?}", service_compose_parsed);
+
     if let Some(services_map) = service_compose_parsed.services {
-        for service_name in services_map.keys() {
+        for (service_name, service_def) in services_map {
             services.push(Service {
                 name: service_name.to_string(),
                 compose_path: PathBuf::from(&path),
+                depends_on: extract_depends_on(&service_def),
             })
         }
     }
@@ -90,12 +103,12 @@ fn load_compose_file(path: String, services: &mut Vec<Service>) -> anyhow::Resul
     Ok(())
 }
 
-fn group_services(services: Vec<Service>) -> BTreeMap<String, Vec<String>> {
+fn group_services(services: &Vec<Service>) -> BTreeMap<String, Vec<String>> {
     let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
     for service in services {
         let group = group_from_path(&service.compose_path);
-        groups.entry(group).or_default().push(service.name);
+        groups.entry(group).or_default().push(service.name.clone());
     }
 
     for services in groups.values_mut() {
@@ -122,4 +135,48 @@ fn print_service_list(groups: BTreeMap<String, Vec<String>>) {
         }
         println!();
     }
+}
+
+fn build_dependency_graph(services: &[Service]) -> DependencyGraph {
+    let mut deps: HashMap<String, Vec<String>> = HashMap::new();
+    let mut rev_deps: HashMap<String, Vec<String>> = HashMap::new();
+
+    for service in services {
+        deps.entry(service.name.clone())
+            .or_default()
+            .extend(service.depends_on.iter().cloned());
+
+        for dep in &service.depends_on {
+            rev_deps
+                .entry(dep.clone())
+                .or_default()
+                .push(service.name.clone());
+        }
+    }
+
+    DependencyGraph { deps, rev_deps }
+}
+
+fn extract_depends_on(service_def: &serde_yaml::Value) -> Vec<String> {
+    let mut deps = Vec::new();
+
+    let depends_on = match service_def.get("depends_on") {
+        Some(v) => v,
+        None => return deps,
+    };
+
+    match depends_on {
+        serde_yaml::Value::Sequence(seq) => {
+            for item in seq {
+                if let serde_yaml::Value::String(name) = item {
+                    deps.push(name.clone());
+                }
+            }
+        }
+        _ => {
+            eprintln!("Invalid depends on entry")
+        }
+    }
+
+    deps
 }
