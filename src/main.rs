@@ -5,7 +5,10 @@ use std::{
 };
 
 use anyhow::Context;
+use colored::*;
 use serde::Deserialize;
+
+use bollard::{Docker, secret::ContainerSummaryStateEnum};
 
 #[derive(Debug)]
 struct Service {
@@ -35,7 +38,52 @@ struct DependencyGraph {
     rev_deps: HashMap<String, Vec<String>>,
 }
 
-fn main() {
+#[derive(Debug, PartialEq, Clone, Copy)]
+enum ServiceStatus {
+    Running,
+    Stopped,
+    Error,
+}
+
+struct DockerState {
+    states: HashMap<String, bool>,
+}
+
+impl DockerState {
+    pub async fn new() -> anyhow::Result<Self> {
+        let docker = Docker::connect_with_local_defaults()?;
+
+        let containers = docker
+            .list_containers(Some(bollard::query_parameters::ListContainersOptions {
+                all: true,
+                ..Default::default()
+            }))
+            .await?;
+
+        let mut states = HashMap::new();
+
+        for c in containers {
+            let labels = match c.labels {
+                Some(l) => l,
+                None => continue,
+            };
+
+            let service = match labels.get("com.docker.compose.service") {
+                Some(s) => s,
+                None => continue,
+            };
+
+            let running = matches!(c.state, Some(ContainerSummaryStateEnum::RUNNING));
+
+            states.insert(service.to_owned(), running);
+        }
+
+        Ok(Self { states })
+    }
+}
+
+#[tokio::main]
+async fn main() {
     let services = load_services().unwrap();
     // println!("{:?}", services);
 
@@ -46,6 +94,25 @@ fn main() {
 
     let dependency_graph = build_dependency_graph(&services);
     println!("Dependency: {:?}", dependency_graph);
+
+    let docker_state = DockerState::new().await.unwrap();
+    println!("States: {:?}", docker_state.states);
+    let status = compute_service_status(&services, &dependency_graph, &docker_state);
+    println!("States after {:?}", status);
+
+    for service in services {
+        println!(
+            " - {:<25} {}",
+            service.name,
+            format_status(if status.contains_key(&service.name) {
+                status[&service.name]
+            } else {
+                ServiceStatus::Stopped
+            })
+        )
+    }
+
+    let _ = DockerState::new().await;
 }
 
 fn load_services() -> anyhow::Result<Vec<Service>> {
@@ -73,7 +140,7 @@ fn load_services() -> anyhow::Result<Vec<Service>> {
             for raw_path in block.path {
                 let full_path = raw_path.replace("${INCLUDE_PATH}", &include_path);
 
-                load_compose_file(full_path, &mut services);
+                let _ = load_compose_file(full_path, &mut services);
             }
         }
     }
@@ -179,4 +246,65 @@ fn extract_depends_on(service_def: &serde_yaml::Value) -> Vec<String> {
     }
 
     deps
+}
+
+fn format_status(s: ServiceStatus) -> ColoredString {
+    match s {
+        ServiceStatus::Running => "running".green(),
+        ServiceStatus::Stopped => "stopped".yellow(),
+        ServiceStatus::Error => "error".red(),
+    }
+}
+
+fn compute_service_status(
+    services: &[Service],
+    graph: &DependencyGraph,
+    docker_state: &DockerState,
+) -> HashMap<String, ServiceStatus> {
+    let mut status = compute_raw_status(services, docker_state);
+    propagate_dependency_failures(graph, &mut status);
+
+    status
+}
+
+fn compute_raw_status(
+    services: &[Service],
+    docker_state: &DockerState,
+) -> HashMap<String, ServiceStatus> {
+    let mut status = HashMap::new();
+
+    for service in services {
+        if let Some(&running) = docker_state.states.get(&service.name) {
+            status.insert(
+                service.name.clone(),
+                if running {
+                    ServiceStatus::Running
+                } else {
+                    ServiceStatus::Stopped
+                },
+            );
+        };
+    }
+
+    status
+}
+
+fn propagate_dependency_failures(
+    graph: &DependencyGraph,
+    status: &mut HashMap<String, ServiceStatus>,
+) {
+    let services: Vec<String> = status.keys().cloned().collect();
+
+    for service in services {
+        if let Some(deps) = graph.deps.get(&service) {
+            for dep in deps {
+                if let Some(dep_status) = status.get(dep) {
+                    if *dep_status != ServiceStatus::Running {
+                        status.insert(service.clone(), ServiceStatus::Error);
+                        break;
+                    }
+                }
+            }
+        }
+    }
 }
