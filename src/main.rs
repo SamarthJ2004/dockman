@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     env, fs,
     path::{Path, PathBuf},
 };
@@ -29,12 +29,13 @@ struct ComposeFile {
 }
 
 fn main() {
-    let services = load_services();
-    println!("{:?}", services);
+    let services = load_services().unwrap();
+    // println!("{:?}", services);
 
-    // let groups = group_services(services);
-    //
-    // print_service_list(groups);
+    let groups = group_services(services);
+    // println!("{:?}", groups);
+
+    print_service_list(groups);
 }
 
 fn load_services() -> anyhow::Result<Vec<Service>> {
@@ -89,6 +90,36 @@ fn load_compose_file(path: String, services: &mut Vec<Service>) -> anyhow::Resul
     Ok(())
 }
 
-// fn group_services(services: Vec<Service>) {}
-//
-// fn print_service_list(services) {}
+fn group_services(services: Vec<Service>) -> BTreeMap<String, Vec<String>> {
+    let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
+
+    for service in services {
+        let group = group_from_path(&service.compose_path);
+        groups.entry(group).or_default().push(service.name);
+    }
+
+    for services in groups.values_mut() {
+        services.sort();
+    }
+
+    groups
+}
+
+fn group_from_path(path: &PathBuf) -> String {
+    path.parent()
+        .and_then(|p| p.file_name())
+        .map(|s| s.to_string_lossy().to_lowercase())
+        .unwrap_or_else(|| "root".to_string())
+}
+
+fn print_service_list(groups: BTreeMap<String, Vec<String>>) {
+    println!("all\n");
+
+    for (group, services) in groups {
+        println!("{group}");
+        for service in services {
+            println!("  - {service}");
+        }
+        println!();
+    }
+}
