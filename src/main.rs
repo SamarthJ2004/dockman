@@ -6,7 +6,7 @@ use crate::{
     actions::{build_down_plan, build_stop_plan, build_up_plan, confirm, execute_plan, print_plan},
     data_structures::{DependencyGraph, Service},
     docker_compose_parser::{group_services, load_services},
-    docker_status::{DockerState, ServiceStatus, compute_service_status, format_status},
+    docker_status::{DockerState, ServiceStatus, compute_service_status, print_status},
     ui_dialogue::{Action, build_items_from_group, select_action, select_services},
 };
 
@@ -91,9 +91,7 @@ async fn run_action(
 
     match action {
         Action::Status => {
-            for service in selected {
-                println!(" - {:<25} {}", service, format_status(status[&service]))
-            }
+            print_status(&selected, status, &docker_state);
         }
         Action::Up => {
             let plan = build_up_plan(&dependency_graph, status, &selected);

@@ -1,6 +1,9 @@
-use bollard::{Docker, secret::ContainerSummaryStateEnum};
+use bollard::{
+    Docker,
+    secret::{ContainerSummaryStateEnum, Port},
+};
 use colored::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::data_structures::{DependencyGraph, Service};
 
@@ -14,6 +17,8 @@ pub enum ServiceStatus {
 
 pub struct DockerState {
     pub states: HashMap<String, bool>,
+    pub ports: HashMap<String, Vec<Port>>,
+    pub images: HashMap<String, String>,
 }
 
 impl DockerState {
@@ -27,7 +32,11 @@ impl DockerState {
             }))
             .await?;
 
+        // println!("Containers: {:?}", containers);
+
         let mut states = HashMap::new();
+        let mut ports = HashMap::new();
+        let mut images = HashMap::new();
 
         for c in containers {
             let labels = match c.labels {
@@ -41,11 +50,24 @@ impl DockerState {
             };
 
             let running = matches!(c.state, Some(ContainerSummaryStateEnum::RUNNING));
+            if let Some(port) = c.ports {
+                ports.insert(service.clone(), port);
+            }
+            if let Some(image) = c.image {
+                images.insert(service.clone(), image);
+            }
 
             states.insert(service.to_owned(), running);
         }
 
-        Ok(Self { states })
+        // println!("Ports: {:?}", ports);
+        // println!("Images: {:?}", images);
+
+        Ok(Self {
+            states,
+            ports,
+            images,
+        })
     }
 }
 
@@ -108,5 +130,74 @@ fn propagate_dependency_failures(
                 }
             }
         }
+    }
+}
+
+pub fn print_status(
+    selected: &[String],
+    status: HashMap<String, ServiceStatus>,
+    docker_state: &DockerState,
+) {
+    println!(
+        "{:<25} {:<10} {:<25} {}",
+        "SERVICE", "STATE", "PORTS", "IMAGE"
+    );
+    println!("{}", "-".repeat(80));
+
+    for service in selected {
+        let ports_str = docker_state
+            .ports
+            .get(service)
+            .map(|p| normalize_ports(p))
+            .unwrap_or_else(|| "-".to_string());
+
+        let image_str = docker_state
+            .images
+            .get(service)
+            .map(|s| s.as_str())
+            .unwrap_or("-");
+
+        println!(
+            "{:<25} {:<10} {:<25} {}",
+            service,
+            format_status(status[service]),
+            ports_str,
+            image_str
+        );
+    }
+}
+
+fn normalize_ports(ports: &[Port]) -> String {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+
+    for p in ports {
+        let pub_p = match p.public_port {
+            Some(p) => p,
+            None => continue,
+        };
+
+        let priv_p = p.private_port;
+        let proto = p.typ.clone().unwrap_or(bollard::secret::PortTypeEnum::TCP);
+
+        let key = (pub_p, priv_p, proto.to_string());
+        if !seen.insert(key.clone()) {
+            continue;
+        }
+
+        let s = if pub_p == priv_p {
+            format!("{pub_p}/{proto}")
+        } else {
+            format!("{pub_p}->{priv_p}/{proto}")
+        };
+
+        out.push(s);
+    }
+
+    out.sort();
+    if out.is_empty() {
+        "-".to_string()
+    } else {
+        out.join(",")
     }
 }
