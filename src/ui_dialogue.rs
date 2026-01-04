@@ -1,6 +1,9 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    default,
+};
 
-use dialoguer::{MultiSelect, theme::ColorfulTheme};
+use dialoguer::{MultiSelect, Select, theme::ColorfulTheme};
 
 #[derive(Debug)]
 enum ItemKind {
@@ -13,6 +16,16 @@ enum ItemKind {
 pub struct Item {
     label: String,
     kind: ItemKind,
+}
+
+#[derive(Debug)]
+pub enum Action {
+    Status,
+    Up,
+    Down,
+    Pull,
+    Restart,
+    Exit,
 }
 
 pub fn build_items_from_group(groups: BTreeMap<String, Vec<String>>) -> Vec<Item> {
@@ -101,4 +114,23 @@ fn resolve_selection(items: &[Item], picks: &[usize]) -> Vec<String> {
     }
 
     selected.into_iter().collect()
+}
+
+pub fn select_action() -> anyhow::Result<Action> {
+    let actions = ["status", "up", "down", "pull", "restart", "exit"];
+
+    let idx = Select::with_theme(&ColorfulTheme::default())
+        .with_prompt("Choose action")
+        .items(&actions)
+        .default(0)
+        .interact()?;
+
+    Ok(match actions[idx] {
+        "status" => Action::Status,
+        "up" => Action::Up,
+        "down" => Action::Down,
+        "restart" => Action::Restart,
+        "pull" => Action::Pull,
+        _ => Action::Exit,
+    })
 }
