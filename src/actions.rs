@@ -9,6 +9,7 @@ use crate::{data_structures::DependencyGraph, docker_status::ServiceStatus};
 enum PlanStep {
     Start(String),
     Stop(String),
+    Pause(String),
     Skip(String, &'static str),
 }
 
@@ -134,10 +135,36 @@ pub fn build_down_plan(
 
     for service in ordered {
         match status.get(&service) {
-            Some(ServiceStatus::Stopped) => {
-                steps.push(PlanStep::Skip(service, "already stopped"));
+            Some(ServiceStatus::Removed) => {
+                steps.push(PlanStep::Skip(service, "already removed"));
             }
             _ => steps.push(PlanStep::Stop(service)),
+        }
+    }
+
+    ExecutionPlan { steps }
+}
+
+pub fn build_stop_plan(
+    graph: &DependencyGraph,
+    status: HashMap<String, ServiceStatus>,
+    selected: &[String],
+) -> ExecutionPlan {
+    let expanded = expand_dependents(graph, selected);
+    let mut ordered = topo_sort(graph, &expanded);
+    ordered.reverse();
+
+    let mut steps = Vec::new();
+
+    for service in ordered {
+        match status.get(&service) {
+            Some(ServiceStatus::Paused) => {
+                steps.push(PlanStep::Skip(service, "already paused"));
+            }
+            Some(ServiceStatus::Removed) => {
+                steps.push(PlanStep::Skip(service, "already removed"));
+            }
+            _ => steps.push(PlanStep::Pause(service)),
         }
     }
 
@@ -151,6 +178,7 @@ pub fn print_plan(plan: &ExecutionPlan) {
         match step {
             PlanStep::Start(s) => println!(" ▶ start   {}", s),
             PlanStep::Stop(s) => println!(" ▶ stop    {}", s),
+            PlanStep::Pause(s) => println!("⏸ pause    {}", s),
             PlanStep::Skip(s, r) => println!(" ⏭ skip    {} ({})", s, r),
         }
     }
@@ -173,6 +201,11 @@ pub fn execute_plan(plan: &ExecutionPlan) -> anyhow::Result<()> {
                     .status()?;
             }
             PlanStep::Stop(svc) => {
+                Command::new("docker")
+                    .args(["compose", "down", svc])
+                    .status()?;
+            }
+            PlanStep::Pause(svc) => {
                 Command::new("docker")
                     .args(["compose", "stop", svc])
                     .status()?;

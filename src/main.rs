@@ -3,7 +3,7 @@ use std::{collections::HashMap, process::Command};
 use anyhow::Context;
 
 use crate::{
-    actions::{build_down_plan, build_up_plan, confirm, execute_plan, print_plan},
+    actions::{build_down_plan, build_stop_plan, build_up_plan, confirm, execute_plan, print_plan},
     data_structures::{DependencyGraph, Service},
     docker_compose_parser::{group_services, load_services},
     docker_status::{DockerState, ServiceStatus, compute_service_status, format_status},
@@ -85,7 +85,7 @@ async fn run_action(
     // to add the stopped status for uncreated contained
     selected.iter().for_each(|service| {
         if !status.contains_key(service) {
-            status.insert(service.clone(), ServiceStatus::Stopped);
+            status.insert(service.clone(), ServiceStatus::Removed);
         }
     });
 
@@ -104,6 +104,13 @@ async fn run_action(
         }
         Action::Down => {
             let plan = build_down_plan(&dependency_graph, status, &selected);
+            print_plan(&plan);
+            if confirm()? {
+                execute_plan(&plan)?;
+            }
+        }
+        Action::Stop => {
+            let plan = build_stop_plan(&dependency_graph, status, &selected);
             print_plan(&plan);
             if confirm()? {
                 execute_plan(&plan)?;

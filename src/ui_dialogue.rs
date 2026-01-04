@@ -20,6 +20,7 @@ pub enum Action {
     Status,
     Up,
     Down,
+    Stop,
     Restart,
     Pull,
     Exit,
@@ -33,23 +34,15 @@ pub fn build_items_from_group(groups: BTreeMap<String, Vec<String>>) -> Vec<Item
         kind: ItemKind::All,
     });
 
-    for group in groups.keys() {
-        let values = groups
-            .get(group)
-            .expect("Failed to get the services values from the group");
-
-        if values.iter().len() == 0 {
-            continue;
-        }
-
+    for (group, services) in groups {
         items.push(Item {
             label: group.clone(),
             kind: ItemKind::Group(group.clone()),
         });
 
-        values.iter().for_each(|value| {
+        services.iter().for_each(|value| {
             items.push(Item {
-                label: value.clone(),
+                label: format!("  - {}", value),
                 kind: ItemKind::Service {
                     group: group.to_string(),
                     display: value.clone(),
@@ -65,12 +58,21 @@ pub fn build_items_from_group(groups: BTreeMap<String, Vec<String>>) -> Vec<Item
 pub fn select_services(items: &[Item]) -> anyhow::Result<Vec<String>> {
     let theme = ColorfulTheme::default();
 
-    let selections = MultiSelect::with_theme(&theme)
-        .with_prompt("\n\nSelect services (SPACE to toggle, ENTER to confirm)")
-        .items(items.iter().map(|i| i.label.clone()).collect::<Vec<_>>())
-        .interact()?;
+    println!("\n\n");
 
-    Ok(resolve_selection(items, &selections))
+    let selections = MultiSelect::with_theme(&theme)
+        .with_prompt("Select services (SPACE to toggle, ENTER to confirm, ESC/Q to exit)")
+        .items(items.iter().map(|i| i.label.clone()).collect::<Vec<_>>())
+        // .max_length(4)
+        .interact_opt()?;
+
+    match selections {
+        Some(selected) => Ok(resolve_selection(items, &selected)),
+        None => {
+            println!("Nothing selected");
+            Ok(Vec::new())
+        }
+    }
 }
 
 fn resolve_selection(items: &[Item], picks: &[usize]) -> Vec<String> {
@@ -114,7 +116,7 @@ fn resolve_selection(items: &[Item], picks: &[usize]) -> Vec<String> {
 }
 
 pub fn select_action() -> anyhow::Result<Action> {
-    let actions = ["status", "up", "down", "pull", "restart", "exit"];
+    let actions = ["status", "up", "down", "stop", "pull", "restart", "exit"];
 
     let idx = Select::with_theme(&ColorfulTheme::default())
         .with_prompt("Choose action")
@@ -126,6 +128,7 @@ pub fn select_action() -> anyhow::Result<Action> {
         "status" => Action::Status,
         "up" => Action::Up,
         "down" => Action::Down,
+        "stop" => Action::Stop,
         "restart" => Action::Restart,
         "pull" => Action::Pull,
         _ => Action::Exit,

@@ -7,7 +7,8 @@ use crate::data_structures::{DependencyGraph, Service};
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub enum ServiceStatus {
     Running,
-    Stopped,
+    Removed,
+    Paused,
     Error,
 }
 
@@ -51,7 +52,8 @@ impl DockerState {
 pub fn format_status(s: ServiceStatus) -> ColoredString {
     match s {
         ServiceStatus::Running => "running".green(),
-        ServiceStatus::Stopped => "stopped".yellow(),
+        ServiceStatus::Removed => "removed".yellow(),
+        ServiceStatus::Paused => "paused".bright_yellow(),
         ServiceStatus::Error => "error".red(),
     }
 }
@@ -80,7 +82,7 @@ fn compute_raw_status(
                 if running {
                     ServiceStatus::Running
                 } else {
-                    ServiceStatus::Stopped
+                    ServiceStatus::Paused
                 },
             );
         };
