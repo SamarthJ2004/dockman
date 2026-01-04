@@ -1,30 +1,36 @@
 use std::collections::HashMap;
 
+use anyhow::Context;
+
 use crate::{
     data_structures::{DependencyGraph, Service},
     docker_compose_parser::{group_services, load_services, print_service_list},
     docker_status::{DockerState, ServiceStatus, compute_service_status, format_status},
+    ui_dialogue::{build_items_from_group, select_services},
 };
 
 mod data_structures;
 mod docker_compose_parser;
 mod docker_status;
+mod ui_dialogue;
 
 #[tokio::main]
-async fn main() {
+async fn main() -> anyhow::Result<()> {
     let services = load_services().unwrap();
 
     let groups = group_services(&services);
 
-    print_service_list(groups);
+    // print_service_list(groups);
 
     let dependency_graph = build_dependency_graph(&services);
-    println!("Dependency: {:?}", dependency_graph);
+    // println!("Dependency: {:?}", dependency_graph);
 
-    let docker_state = DockerState::new().await.expect("Docker is not running");
-    println!("States: {:?}", docker_state.states);
+    let docker_state = DockerState::new()
+        .await
+        .with_context(|| "Docker is not running")?;
+    // println!("States: {:?}", docker_state.states);
     let status = compute_service_status(&services, &dependency_graph, &docker_state);
-    println!("States after {:?}", status);
+    // println!("States after {:?}", status);
 
     for service in services {
         println!(
@@ -37,6 +43,17 @@ async fn main() {
             })
         )
     }
+
+    let items = build_items_from_group(groups);
+    let selected = select_services(&items)?;
+
+    if selected.is_empty() {
+        return Ok(());
+    }
+
+    println!("Selected: {:?}", selected);
+
+    Ok(())
 }
 
 fn build_dependency_graph(services: &[Service]) -> DependencyGraph {
