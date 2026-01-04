@@ -66,7 +66,7 @@ pub fn select_services(items: &[Item]) -> anyhow::Result<Vec<String>> {
     let theme = ColorfulTheme::default();
 
     let selections = MultiSelect::with_theme(&theme)
-        .with_prompt("Select services (SPACE to toggle, ENTER to confirm)")
+        .with_prompt("\n\nSelect services (SPACE to toggle, ENTER to confirm)")
         .items(items.iter().map(|i| i.label.clone()).collect::<Vec<_>>())
         .interact()?;
 

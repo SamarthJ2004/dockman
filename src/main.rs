@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, process::Command};
 
 use anyhow::Context;
 
@@ -25,17 +25,24 @@ async fn main() -> anyhow::Result<()> {
     // print_service_list(groups);
 
     let items = build_items_from_group(groups);
-    let selected = select_services(&items)?;
 
-    if selected.is_empty() {
-        return Ok(());
+    loop {
+        let selected = select_services(&items)?;
+
+        if selected.is_empty() {
+            return Ok(());
+        }
+
+        println!("Selected: {:?}", selected);
+
+        let action = select_action()?;
+
+        if matches!(action, Action::Exit) {
+            break;
+        }
+
+        run_action(action, selected, &services).await?;
     }
-
-    println!("Selected: {:?}", selected);
-
-    let action = select_action()?;
-
-    run_action(action, selected, &services).await?;
 
     Ok(())
 }
@@ -112,7 +119,13 @@ async fn run_action(
                 execute_plan(&up_plan)?;
             }
         }
-        Action::Pull => {}
+        Action::Pull => {
+            for service in selected {
+                Command::new("docker")
+                    .args(["compose", "pull", &service])
+                    .status()?;
+            }
+        }
         Action::Exit => {}
     }
 
