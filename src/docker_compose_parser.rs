@@ -84,17 +84,17 @@ fn group_from_path(path: &PathBuf) -> String {
         .unwrap_or_else(|| "root".to_string())
 }
 
-pub fn print_service_list(groups: BTreeMap<String, Vec<String>>) {
-    println!("all\n");
-
-    for (group, services) in groups {
-        println!("{group}");
-        for service in services {
-            println!("  - {service}");
-        }
-        println!();
-    }
-}
+// pub fn print_service_list(groups: BTreeMap<String, Vec<String>>) {
+//     println!("all\n");
+//
+//     for (group, services) in groups {
+//         println!("{group}");
+//         for service in services {
+//             println!("  - {service}");
+//         }
+//         println!();
+//     }
+// }
 
 fn extract_depends_on(service_def: &serde_yaml::Value) -> Vec<String> {
     let mut deps = Vec::new();

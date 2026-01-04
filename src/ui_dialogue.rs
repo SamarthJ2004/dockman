@@ -1,7 +1,4 @@
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    default,
-};
+use std::collections::{BTreeMap, BTreeSet};
 
 use dialoguer::{MultiSelect, Select, theme::ColorfulTheme};
 
@@ -23,8 +20,8 @@ pub enum Action {
     Status,
     Up,
     Down,
-    Pull,
     Restart,
+    Pull,
     Exit,
 }
 
