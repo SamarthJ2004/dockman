@@ -142,7 +142,7 @@ pub fn print_status(
         "{:<25} {:<10} {:<25} {}",
         "SERVICE", "STATE", "PORTS", "IMAGE"
     );
-    println!("{}", "-".repeat(80));
+    println!("{}", "-".repeat(100));
 
     for service in selected {
         let ports_str = docker_state
@@ -154,7 +154,13 @@ pub fn print_status(
         let image_str = docker_state
             .images
             .get(service)
-            .map(|s| s.as_str())
+            .map(|s| {
+                if let Some(pos) = s.find("@sha256") {
+                    &s[..pos]
+                } else {
+                    s.as_str()
+                }
+            })
             .unwrap_or("-");
 
         println!(
