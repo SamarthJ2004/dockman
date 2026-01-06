@@ -4,7 +4,7 @@
 
 It discovers all your Docker Compose services, understands **real runtime dependencies**, and lets you **safely manage containers** through an interactive terminal UI—without memorizing commands or breaking your stack.
 
-> Think of Dockman as *“docker compose, but with brains and guardrails.”*
+> Think of Dockman as *“docker compose, but with brains and guardrails.”*😁
 
 ---
 
@@ -26,7 +26,7 @@ Dockman fills these gaps.
 
 ### 🔍 Automatic service discovery
 - Finds services across **multiple compose files**
-- Supports `include:`-based setups
+- Supports `include:`-based setups. Follow : https://github.com/labmonkey/docker-compose-project-example
 - Groups services by directory (logical stacks)
 
 ### 🧠 Dependency-aware
@@ -36,19 +36,25 @@ Dockman fills these gaps.
 
 ### 📊 Rich status view
 For every service, Dockman shows:
-- **State** (running / stopped / error)
+- **State** (running / paused / removed / error)
 - **Published ports** (normalized, deduplicated)
 - **Actual image in use**
 - Dependency-aware errors
 
 Example:
-SERVICE STATE PORTS IMAGE
 
-bentopdf running 3000->8080/tcp bentopdf/bentopdf:latest
-immich_server stopped - ghcr.io/immich-app/immich-server:v2.4.1
-yamtrack error 8000/tcp ghcr.io/fuzzygrim/yamtrack
+```
+SERVICE            STATE     PORTS                 IMAGE
+-------------------------------------------------------------------------------------------
+bentopdf           running   3000->8080/tcp        bentopdf/bentopdf:latest
+immich_server      stopped   -                     ghcr.io/immich-app/immich-server:v2.4.1
+yamtrack           error     8000/tcp              ghcr.io/fuzzygrim/yamtrack
+redis              running   -                     docker.io/valkey/valkey:8
+nginx_proxy_manager running  80/tcp,81/tcp,443/tcp jc21/nginx-proxy-manager:latest
+```
 
 ### 🖱️ Interactive by default
+
 Running `dockman` opens an interactive selector:
 - Select **all**, **groups**, or **individual services**
 - Groups preselect children, but remain editable
@@ -59,19 +65,15 @@ Supported actions:
 - `status`
 - `up`
 - `down`
+- `pause `
 - `restart`
 - `pull`
-- `cleanup` (unused images)
+- `exit`
 
 Every destructive action:
 - shows a **plan preview**
 - warns about dependents
 - requires confirmation
-
-### 🧹 Safe image cleanup
-- Removes **unused images only**
-- Uses Docker’s own garbage collection
-- Never deletes images used by containers
 
 ---
 
@@ -85,42 +87,7 @@ Every destructive action:
 
 - ❌ It does **not** auto-fix or auto-restart services
 
-- ❌ It does **not** delete images aggressively
-
 Dockman favors **correctness and safety** over automation magic.
-
----
-
-## How it works (architecture)
-
-High-level flow:
-Compose files
-↓
-Service discovery
-↓
-Dependency graph (hard deps only)
-↓
-Docker runtime inspection
-↓
-Status computation
-↓
-Interactive selection
-↓
-Plan preview
-↓
-Execution (docker compose)
-
-### Dependency model
-
-Dockman distinguishes between:
-
-| Concept | Meaning |
-|------|--------|
-| **Hard dependency** | Service cannot function without another (`depends_on`) |
-| **Soft integration** | Service works better with another (ignored for logic) |
-| **Group** | Human organization only |
-
-Only **hard dependencies** affect status and safety checks.
 
 ---
 
@@ -130,9 +97,11 @@ Only **hard dependencies** affect status and safety checks.
 
 ```bash
 dockman
+```
 
 You will see a selector like:
 
+```
 [ ] all
 
 [ ] immich_app
@@ -144,6 +113,7 @@ You will see a selector like:
     [ ] jellyfin
     [ ] qbittorrent
     [ ] sonarr
+```
 
 Select with SPACE, confirm with ENTER.
 
@@ -151,22 +121,21 @@ Actions
 
 After selection, choose an action:
 
+```
 status – show live system state
-
 up – start services (with dependency expansion)
-
 down – stop services (with safety checks)
-
+pause - pause services
 restart – controlled stop → start
-
 pull – pull images for selected services
-
-cleanup – remove unused Docker images
+exit - exit
+```
 
 Plan preview (example)
 
 Before execution, Dockman always shows a plan:
 
+```
 Plan: UP
 
 ▶ start   redis
@@ -175,68 +144,31 @@ Plan: UP
 ⏭ skip    immich-machine-learning (already running)
 
 Proceed? (y/N)
-
+```
 
 Nothing runs without confirmation.
 
-Image cleanup
-
-Dockman never deletes images blindly.
-
-Cleanup:
-
-removes dangling and unused images only
-
-never removes images used by containers
-
-is always explicit and confirmed
-
-Equivalent to:
-
-docker image prune
-
-Platform support
-
-✅ Linux (Docker Engine)
-
-✅ macOS (Docker Desktop)
-
-✅ Multiple compose files
-
-✅ Mixed IPv4 / IPv6 environments
-
 Ports and images are read from live Docker state, not YAML guesses.
 
-Build & install
-Build from source (Linux)
+## Build & install
+
+### Install Rust
+```
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+. "$HOME/.cargo/env"
+
+source ~/.cargo/env
+```
+```
+git clone https://github.com/SamarthJ2004/dockman.git
+cd dockman
 cargo build --release
+```
 
-Build on macOS for Linux (cross-compile)
-cargo install cross
-cross build --release --target x86_64-unknown-linux-gnu
-
-
-Copy the binary:
-
-scp target/x86_64-unknown-linux-gnu/release/dockman server:/usr/local/bin/
+Copy the executable ./target/release/dockman to the folder having the main docker-compose.yml
 
 
-Note: A binary built on macOS cannot run on Linux unless cross-compiled.
-The final binary does not require Rust to be installed on the server.
-
-Safety philosophy
-
-Dockman follows three hard rules:
-
-Never surprise the user
-
-Never destroy data implicitly
-
-Never guess dependencies
-
-If Dockman is unsure, it refuses and explains why.
-
-Roadmap (optional ideas)
+## Roadmap (optional ideas)
 
 Healthcheck-aware degraded state
 
@@ -248,14 +180,5 @@ Disk usage view
 
 TUI dashboard
 
-License
-
+## License
 MIT
-
-Final note
-
-Dockman is not a wrapper script.
-It’s a control plane for real systems.
-
-If docker compose is a wrench,
-Dockman is the toolbox—with warning labels.
